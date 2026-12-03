@@ -440,3 +440,5 @@ library-attention-rebuilds = { $count ->
    *[other] { $count } would gain from a rebuild.
 }
 library-attention-body = Look for the badge next to each voice below to see what it would bring.
+denoise-residual = Room detail
+denoise-residual-detail = Restores part of the sound removed by denoising, such as keyboard clicks and room ambience. 0% is off.

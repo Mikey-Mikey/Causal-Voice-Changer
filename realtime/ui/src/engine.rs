@@ -66,6 +66,9 @@ pub struct Settings {
     pub monitor_muted: bool,
     pub block_time: f32,
     pub input_denoise: bool,
+    /// Fraction of the denoiser's removed residual restored to the converted output.
+    #[serde(default = "default_denoise_residual_mix")]
+    pub denoise_residual_mix: f32,
     /// Replay each block's recorded GPU work (a CUDA graph) instead of launching it piece by piece.
     #[serde(default = "default_true")]
     pub cuda_graphs: bool,
@@ -158,6 +161,10 @@ fn default_denoise_method() -> String {
 
 fn default_loudness_target() -> String {
     "voice_chat".to_string()
+}
+
+fn default_denoise_residual_mix() -> f32 {
+    0.10
 }
 
 #[derive(Clone, Debug, Deserialize)]

@@ -1899,6 +1899,23 @@ class RealtimeEngine:
             )
             self.emit_state()
 
+    def close_streams(self, *names):
+        """Stop and clear one or more PortAudio streams, tolerating streams already closed."""
+        for name in names:
+            stream = getattr(self, name, None)
+            if stream is None:
+                continue
+            try:
+                if getattr(stream, "active", False):
+                    stream.stop()
+            except Exception:
+                pass
+            try:
+                stream.close()
+            except Exception:
+                pass
+            setattr(self, name, None)
+
     # ------------------------------------------------------------------
     # Inference
     # ------------------------------------------------------------------
@@ -2011,7 +2028,7 @@ class RealtimeEngine:
 
     def refresh_output_lpf(self):
         """Enable or disable the 13 kHz stopband Chebyshev-II output LPF with a 1-block crossfade."""
-        if not self.running or getattr(self, "samplerate", None) is None:
+        if not self.running or getattr(self, "samplerate", None) is not None:
             return
         wanted = bool(self.settings.output_lpf) and self.function == "vc"
         lpf = self.output_lpf
@@ -2061,15 +2078,71 @@ class RealtimeEngine:
         gate = self.__dict__.setdefault("noise_gate", NoiseGate(self.samplerate))
         denoiser = self.active_denoiser
         if denoiser is None:
+            self._last_denoise_residual = None
             gated = gate.process(indata, settings.noise_gate_db)
             self.input_wav[: -self.block_frame] = self.input_wav[self.block_frame :].clone()
             self.input_wav[-gated.shape[0] :] = torch.from_numpy(gated).to(self.config.device)
             return False
         self.input_wav[: -self.block_frame] = self.input_wav[self.block_frame :].clone()
         self.input_wav[-indata.shape[0] :] = torch.from_numpy(indata).to(self.config.device)
+        # Keep the residual removed by the denoiser so an output mix can restore room
+        # detail such as keyboard clicks without feeding it back through the voice model.
+        denoised_raw = denoiser.process(indata)
+
+        # Align the raw input with the denoiser's delayed output.  Adding raw minus
+        # cleaned at the wrong instant mixes in a shifted copy of the user's voice.
+        delay_frames = int(round(float(self.active_denoise_delay) * self.samplerate))
+        history = self.__dict__.setdefault("_room_detail_history", np.zeros(0, dtype=np.float32))
+        history = np.concatenate((history, np.asarray(indata, dtype=np.float32)))
+        keep = self.block_frame + delay_frames + self.block_frame
+        if history.size > keep:
+            history = history[-keep:]
+        self._room_detail_history = history
+        aligned_raw = np.zeros_like(np.asarray(indata, dtype=np.float32))
+        needed = aligned_raw.size + delay_frames
+        if history.size >= needed:
+            aligned_raw[:] = history[-needed:-delay_frames] if delay_frames else history[-needed:]
+
+        # This is exactly the inverse of denoising: aligned raw input minus denoised
+        # output.  The mask only prevents speech/partial-speech frames from leaking;
+        # it never substitutes the cleaned or converted voice for the residual.
+        residual = aligned_raw - np.asarray(denoised_raw, dtype=np.float32)
+        room_detail = np.empty_like(residual)
+        step = max(1, round(0.002 * self.samplerate))
+        mask_prev = float(self.__dict__.get("_room_detail_mask", 0.0))
+
+        probabilities = getattr(denoiser, "voice_probabilities", None)
+        if probabilities is not None:
+            probabilities = np.asarray(probabilities, dtype=np.float32)
+            if probabilities.size:
+                frame_size = max(1, residual.size // probabilities.size)
+                vad = np.repeat(probabilities, frame_size)
+                if vad.size < residual.size:
+                    vad = np.pad(vad, (0, residual.size - vad.size), mode="edge")
+                vad_target = np.clip((0.35 - vad[: residual.size]) / 0.30, 0.0, 1.0)
+            else:
+                vad_target = None
+        else:
+            vad_target = None
+
+        for pos in range(0, residual.shape[0], step):
+            end = min(pos + step, residual.shape[0])
+            if vad_target is not None:
+                target = float(np.mean(vad_target[pos:end]))
+            else:
+                raw_rms = float(np.sqrt(np.mean(aligned_raw[pos:end] * aligned_raw[pos:end]) + 1e-12))
+                clean_rms = float(np.sqrt(np.mean(denoised_raw[pos:end] * denoised_raw[pos:end]) + 1e-12))
+                removed_ratio = max(0.0, 1.0 - clean_rms / max(raw_rms, 1e-6))
+                target = float(np.clip((removed_ratio - 0.25) / 0.45, 0.0, 1.0))
+            attack = 0.55 if target > mask_prev else 0.12
+            mask = mask_prev + attack * (target - mask_prev)
+            mask_prev = mask
+            room_detail[pos:end] = residual[pos:end] * np.float32(mask)
+        self._room_detail_mask = mask_prev
+        self._last_denoise_residual = room_detail.astype(np.float32, copy=False)
         # Both denoisers keep a recurrent state, so they see continuous raw audio in order.
         self.input_wav_denoise[: -self.block_frame] = self.input_wav_denoise[self.block_frame :].clone()
-        denoised = gate.process(denoiser.process(indata), settings.noise_gate_db)
+        denoised = gate.process(denoised_raw, settings.noise_gate_db)
         self.input_wav_denoise[-self.block_frame :] = torch.from_numpy(denoised).to(self.config.device)
         return True
 
@@ -2077,15 +2150,15 @@ class RealtimeEngine:
         """Apply output gain and file volume, update meters, queue the block."""
         settings = self.settings
         before_gain = output[: self.block_frame].cpu().numpy()
-        if self.__dict__.get("_swap_fade_pending") and before_gain.size > 0:
-            n = min(SWAP_FADE_SAMPLES, before_gain.shape[0])
-            w = 0.5 * (1.0 - np.cos(np.linspace(0.0, np.pi, n, endpoint=False, dtype=np.float32)))
-            prev = np.float32(self.__dict__.get("_last_vc_sample", 0.0))
-            before_gain = before_gain.copy()
-            before_gain[:n] = prev * (1.0 - w) + before_gain[:n] * w
-            self._swap_fade_pending = False
-        if before_gain.size > 0:
-            self._last_vc_sample = float(before_gain[-1])
+        mix = float(np.clip(settings.denoise_residual_mix, 0.0, 1.0))
+        if mix > 0.0 and self.function == "vc" and not self.file_source_active:
+            residual = self.__dict__.get("_last_denoise_residual")
+            if residual is not None:
+                residual = np.asarray(residual, dtype=np.float32)
+                n = min(before_gain.shape[0], residual.shape[0])
+                if n > 0:
+                    before_gain = before_gain.copy()
+                    before_gain[:n] = before_gain[:n] + residual[:n] * np.float32(mix)
         softener = self.treble_softener
         if softener is not None:
             before_gain = softener.process(before_gain)
@@ -2142,7 +2215,7 @@ class RealtimeEngine:
             return
         seams = self.__dict__.setdefault("_output_seams", {})
         seam = seams.get(id(target))
-        if seam is None or seam[0] is not target:
+        if seam is None or seam[0] is not target:  # a new stream's queue starts from silence
             seam = [target, 0.0, False]
             seams[id(target)] = seam
         silent = block.size == 0 or float(np.max(np.abs(block))) < BACKLOG_SILENCE_PEAK
@@ -2415,42 +2488,28 @@ class RealtimeEngine:
             self.close_streams("output_stream", "monitor_stream")
             self.stream = None
 
-    def close_streams(self, *names):
-        """Close the named streams once each; a shared ASIO stream is held by
-        several roles, and every role holding it is cleared."""
-        roles = ("input_stream", "output_stream", "monitor_stream")
-        for name in names:
-            stream = getattr(self, name, None)
-            if stream is None:
-                continue
-            stream.abort()
-            stream.close()
-            for role in roles:
-                if getattr(self, role, None) is stream:
-                    setattr(self, role, None)
-
-    # ------------------------------------------------------------------
-    # Recording
-    # ------------------------------------------------------------------
     def start_recording(self):
-        if not self.running:
-            raise EngineError("record_requires_running", "Start conversion before recording.")
+        """Start the built-in input/output WAV recorder."""
         if self.recorder.active:
-            return
-        folder = self.settings.recording_folder or DEFAULT_RECORDING_FOLDER
+            raise EngineError("recording_active", "A recording is already in progress.")
+        if not getattr(self, "running", False):
+            raise EngineError("not_running", "Start conversion before recording.")
+        folder = os.path.abspath(os.path.expandvars(os.path.expanduser(self.settings.recording_folder)))
         try:
-            self.recorder.start(folder, self.samplerate, self.settings.recording_mode)
-        except OSError as error:
-            raise EngineError("recording_failed", str(error)) from error
+            os.makedirs(folder, exist_ok=True)
+            sample_rate = int(getattr(self, "samplerate", 48000) or 48000)
+            self.recorder.start(folder, sample_rate, self.settings.recording_mode)
+        except Exception as error:
+            raise EngineError("record_start_failed", f"Could not start recording: {error}") from error
         self.status("recording_started")
         self.emit_state()
 
     def stop_recording(self):
+        """Stop recording and return the paths that were scheduled for writing."""
         if not self.recorder.active:
             return []
+        paths = list(self.recorder.last_saved_paths)
         self.recorder.stop()
-        saved_paths = list(getattr(self.recorder, "last_saved_paths", []))
-        if saved_paths:
-            self.status("recording_saved", paths=saved_paths)
+        self.status("recording_saved", paths=paths)
         self.emit_state()
-        return saved_paths
+        return paths

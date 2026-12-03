@@ -151,9 +151,6 @@ public sealed class EngineState
     }
 }
 
-/// One device the engine offers (a channel pair or channel of an ASIO device is one each):
-/// Label is what settings name; Api the driver ("WASAPI", "ASIO"); Channels the 1-based channels
-/// picked on the device, empty for a WASAPI device.
 public sealed record Device(string Label, string Api, string Name, IReadOnlyList<int> Channels)
 {
     public static Device From(JsonObject json)
@@ -184,8 +181,6 @@ public sealed record Device(string Label, string Api, string Name, IReadOnlyList
     }
 }
 
-/// What the ASIO driver accepts (null when it could not be asked) and the
-/// buffer it is delivering while running, in samples.
 public sealed record AsioInfo(AsioSizes? Sizes, int? InUse)
 {
     public static AsioInfo From(JsonObject json) => new(
@@ -196,7 +191,6 @@ public sealed record AsioInfo(AsioSizes? Sizes, int? InUse)
         json.IntOrNull("in_use"));
 }
 
-/// Granularity 0: only min, max or the preferred size; -1: powers of two.
 public sealed record AsioSizes(int Min, int Max, int Preferred, int Granularity)
 {
     public bool Fixed => Min == Max;
@@ -218,6 +212,7 @@ public sealed class Settings
     /// Samples; 0 keeps the driver's own setting.
     public int AsioBuffer;
     public bool InputDenoise;
+    public double DenoiseResidualMix = 0.10;
     public string InputDenoiseMethod = "hushwire";
     /// Replay each block's recorded GPU work (a CUDA graph) instead of launching it piece by piece.
     public bool CudaGraphs = true;
@@ -279,6 +274,7 @@ public sealed class Settings
         BlockTime = json.DoubleOrNull("block_time") ?? 0.1,
         AsioBuffer = json.IntOrNull("asio_buffer") ?? 0,
         InputDenoise = json.Bool("input_denoise"),
+        DenoiseResidualMix = json.DoubleOrNull("denoise_residual_mix") ?? 0.0,
         InputDenoiseMethod = json.Str("input_denoise_method", "hushwire"),
         CudaGraphs = json.BoolOr("cuda_graphs", true),
         SoftenTreble = json.BoolOr("soften_treble", true),

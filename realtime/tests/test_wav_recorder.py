@@ -12,6 +12,8 @@ import numpy as np
 
 from tools import wav_recorder
 from tools.wav_recorder import WavRecorder
+from engine.core import RealtimeEngine
+from engine.settings import EngineSettings
 
 RATE = 48000
 BLOCK = 480
@@ -148,6 +150,35 @@ class WavRecorderTest(unittest.TestCase):
         self.feed(3)  # callbacks still running
         (path,) = self.recorder.last_saved_paths
         self.assertAlmostEqual(frames_of(path), 3 * BLOCK, delta=SLACK_FRAMES)
+
+
+class EngineRecordingTest(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.folder = self.directory.name
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def make_engine(self):
+        engine = RealtimeEngine.__new__(RealtimeEngine)
+        engine.running = True
+        engine.samplerate = RATE
+        engine.settings = EngineSettings(recording_folder=self.folder, recording_mode="separate")
+        engine.recorder = WavRecorder()
+        engine.status = mock.Mock()
+        engine.emit_state = mock.Mock()
+        return engine
+
+    def test_start_and_stop_recording_methods_exist_and_return_paths(self):
+        engine = self.make_engine()
+        engine.start_recording()
+        engine.recorder.enqueue("input", TONE)
+        engine.recorder.enqueue("output", TONE)
+        paths = engine.stop_recording()
+        self.assertEqual(len(paths), 2)
+        self.assertTrue(all(os.path.isfile(path) for path in paths))
+        engine.status.assert_any_call("recording_started")
 
 
 if __name__ == "__main__":

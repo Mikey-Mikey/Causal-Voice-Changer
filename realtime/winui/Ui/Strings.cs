@@ -287,6 +287,8 @@ static class S
     public const string InputDenoise = "Input noise reduction";
     public const string InputDenoiseDetail = "Removes background noise like keyboards, fans and traffic from your mic before conversion.";
     public const string DenoiseMethod = "Noise reduction model";
+    public const string DenoiseResidual = "Room detail";
+    public const string DenoiseResidualDetail = "Restores part of the sound removed by denoising, such as keyboard clicks and room ambience. 0% is off.";
     public const string DenoiseMethodHushwire = "Hushwire (Amazon Voice Focus)";
     public const string DenoiseMethodRnnoise = "RNNoise";
     public const string DenoiseHushwireReady = "Strongest cleanup, keeps the voice natural. Adds about 31 ms of delay.";

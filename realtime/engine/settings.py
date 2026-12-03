@@ -142,6 +142,9 @@ class EngineSettings:
     noise_gate_db: float = -60.0
     input_denoise: bool = False
     input_denoise_method: str = "hushwire"
+    #: Fraction of the noise removed by the input denoiser restored to the final output,
+    #: preserving room detail such as keyboard clicks. 0 is off, 1 restores the full residual.
+    denoise_residual_mix: float = 0.10
     #: Record each block's GPU work once and replay it (a CUDA graph): about half the time per block
     #: and far steadier. Falls back on its own where recording fails; off runs block by block.
     cuda_graphs: bool = True
@@ -223,6 +226,7 @@ CLEANUP_DEFAULT_KEYS = (
     "noise_gate_db",
     "input_denoise",
     "input_denoise_method",
+    "denoise_residual_mix",
     "soften_treble",
 )
 
@@ -270,6 +274,8 @@ def coerce_setting(key, value):
         if key == "pitch_baseline_hz":
             value = min(max(value, PITCH_BASELINE_RANGE[0]), PITCH_BASELINE_RANGE[1])
         if key in ("pitch_floor_keep", "pitch_ceiling_keep", "pitch_curve_strength", "index_rate"):
+            value = min(max(value, 0.0), 1.0)
+        if key == "denoise_residual_mix":
             value = min(max(value, 0.0), 1.0)
         if key == "file_input_volume":
             value = min(max(value, 0.0), 1.0)

@@ -53,6 +53,7 @@ public sealed class AudioPage : PageBase
     string _layout = "";
     bool _seeking;
     bool _updatingSeek;
+    readonly SliderSetting _denoiseResidual;
 
     public AudioPage(IHost host) : base(host)
     {
@@ -82,6 +83,7 @@ public sealed class AudioPage : PageBase
         _seek.ValueChanged += OnSeekChanged;
         _fileVolume = new SliderSetting(S.FileVolume, Num.FileVolume, SendNum);
         _noiseGate = new SliderSetting(S.NoiseGate, Num.NoiseGate, SendNum);
+        _denoiseResidual = new SliderSetting(S.DenoiseResidual, Num.DenoiseResidual, SendNum);
 
         // Each device is picked by driver, then device, then channels (Ui/DevicePicker.cs).
         _inputPicker = new DevicePicker(label =>
@@ -139,7 +141,7 @@ public sealed class AudioPage : PageBase
             .Add(_noiseGate.Row)
             .Add(new SettingRow(S.InputDenoise, S.InputDenoiseDetail, _denoise))
             .Add(_methodRow)
-            .Add(new SettingRow(S.SoftenTreble, S.SoftenTrebleDetail, _treble)));
+            .Add(_denoiseResidual.Row));
         Column.Children.Add(ResetRow(S.ResetCleanup, "cleanup"));
     }
 
@@ -245,6 +247,7 @@ public sealed class AudioPage : PageBase
         _download.Visibility = download ? Visibility.Visible : Visibility.Collapsed;
         _updatingCleanup = true;
         _denoise.IsOn = settings.InputDenoise;
+        _denoiseResidual.Update(settings.DenoiseResidualMix);
         _treble.IsOn = settings.SoftenTreble;
         _updatingCleanup = false;
     }

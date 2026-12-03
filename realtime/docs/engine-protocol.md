@@ -122,6 +122,7 @@ translate by `code`.
 | `pitch_ceiling_keep` | number 0–1 (default 0.25): share of the rise above the ceiling kept, in semitones | live, per voice |
 | `output_lpf` | bool (default true for v4 voices, false for antialiased ones until set): 13 kHz output low-pass against v4's high-end mirroring; the band it removes is refilled with noise shaped like the voice's own top band (breath, "s"), following its 6–9 kHz loudness; no added latency | live, per voice |
 | `index_rate` | number 0–1 (default 0 = off): how much of each content frame is drawn from the voice's index; does nothing for a voice without one (`has_index`) | live, per voice |
+| `denoise_residual_mix` | number 0-1 (default 0.10) | live: restores this fraction of the input-minus-denoised residual to the converted output, preserving room detail such as keyboard clicks without running the residual through the voice model; 0 is off |
 
 Per-voice settings are shared by every checkpoint of a voice and saved under the voice's
 name in `configs/voice_settings.json` (with `"checkpoint"`, the picked checkpoint when it is

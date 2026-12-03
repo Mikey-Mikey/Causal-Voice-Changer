@@ -161,6 +161,7 @@ fn num_description(num: Num) -> Option<String> {
         Num::OutputGain => fl!("output-gain-detail"),
         Num::MonitorGain => fl!("monitor-gain-detail"),
         Num::NoiseGate => fl!("noise-gate-detail"),
+        Num::DenoiseResidual => fl!("denoise-residual-detail"),
         Num::BlockTime => fl!("chunk-detail"),
         Num::FileVolume => fl!("file-volume-detail"),
     })
@@ -763,6 +764,13 @@ fn cleanup_section<'a>(app: &'a App, state: &'a State) -> Element<'a, Message> {
                 }),
         )
         .add(denoise_method_item(app, state))
+        .add(slider_item(app, fl!("denoise-residual"), Num::DenoiseResidual, state, |value| {
+            if value <= 0.0 {
+                fl!("off")
+            } else {
+                format!("{:.0}%", value * 100.0)
+            }
+        }))
         .add(
             settings::item::builder(fl!("soften-treble"))
                 .description(fl!("soften-treble-detail"))

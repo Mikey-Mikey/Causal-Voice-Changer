@@ -5,7 +5,7 @@ using CausalVC.Realtime.Engine;
 
 namespace CausalVC.Realtime.Ui;
 
-public enum Num { InputGain, OutputGain, MonitorGain, NoiseGate, Pitch, PitchOffset, PitchFloor, PitchFloorKeep, PitchCeiling, PitchCeilingKeep, PitchBaseline, PitchCurveStrength, IndexRate, BlockTime, FileVolume }
+public enum Num { InputGain, OutputGain, MonitorGain, NoiseGate, DenoiseResidual, Pitch, PitchOffset, PitchFloor, PitchFloorKeep, PitchCeiling, PitchCeilingKeep, PitchBaseline, PitchCurveStrength, IndexRate, BlockTime, FileVolume }
 
 public static class NumInfo
 {
@@ -17,6 +17,7 @@ public static class NumInfo
         Num.OutputGain => "output_gain_db",
         Num.MonitorGain => "monitor_gain_db",
         Num.NoiseGate => "noise_gate_db",
+        Num.DenoiseResidual => "denoise_residual_mix",
         Num.Pitch => "pitch",
         Num.PitchOffset => "pitch_offset_hz",
         Num.PitchFloor => "pitch_floor_hz",
@@ -61,6 +62,7 @@ public static class NumInfo
         Num.OutputGain => settings.OutputGainDb,
         Num.MonitorGain => settings.MonitorGainDb,
         Num.NoiseGate => settings.NoiseGateDb,
+        Num.DenoiseResidual => settings.DenoiseResidualMix,
         Num.Pitch => settings.Pitch,
         Num.PitchOffset => settings.PitchOffsetHz,
         Num.PitchFloor => settings.PitchFloorHz,
@@ -82,6 +84,7 @@ public static class NumInfo
             case Num.OutputGain: settings.OutputGainDb = value; break;
             case Num.MonitorGain: settings.MonitorGainDb = value; break;
             case Num.NoiseGate: settings.NoiseGateDb = value; break;
+            case Num.DenoiseResidual: settings.DenoiseResidualMix = value; break;
             case Num.Pitch: settings.Pitch = value; break;
             case Num.PitchOffset: settings.PitchOffsetHz = value; break;
             case Num.PitchFloor: settings.PitchFloorHz = value; break;
@@ -106,7 +109,7 @@ public static class NumInfo
         Num.NoiseGate => value <= -60 ? S.Off : $"{value.ToString("0", Invariant)} dB",
         Num.BlockTime => $"{value.ToString("0.00", Invariant)} s",
         Num.IndexRate when value <= 0 => S.Off,
-        Num.FileVolume or Num.PitchFloorKeep or Num.PitchCeilingKeep or Num.PitchCurveStrength or Num.IndexRate => $"{(value * 100).ToString("0", Invariant)}%",
+        Num.FileVolume or Num.DenoiseResidual or Num.PitchFloorKeep or Num.PitchCeilingKeep or Num.PitchCurveStrength or Num.IndexRate => $"{(value * 100).ToString("0", Invariant)}%",
         _ => $"{value.ToString("+0.0;-0.0;0.0", Invariant)} dB",
     };
 
@@ -115,7 +118,7 @@ public static class NumInfo
     public static string Ceiling(double value) => value <= 0 ? S.Off : $"{value.ToString("0", Invariant)} Hz";
 
     /// Shown and typed in percent, stored as 0-1.
-    static bool IsPercent(this Num num) => num is Num.FileVolume or Num.PitchFloorKeep or Num.PitchCeilingKeep or Num.PitchCurveStrength or Num.IndexRate;
+    static bool IsPercent(this Num num) => num is Num.FileVolume or Num.DenoiseResidual or Num.PitchFloorKeep or Num.PitchCeilingKeep or Num.PitchCurveStrength or Num.IndexRate;
 
     /// The value as plain text for the edit field (no unit or sign padding).
     public static string EditText(this Num num, double value)
@@ -156,6 +159,7 @@ public static class NumInfo
         Num.OutputGain => S.OutputGainDetail,
         Num.MonitorGain => S.MonitorGainDetail,
         Num.NoiseGate => S.NoiseGateDetail,
+        Num.DenoiseResidual => S.DenoiseResidualDetail,
         Num.BlockTime => S.ChunkDetail,
         _ => S.FileVolumeDetail,
     };

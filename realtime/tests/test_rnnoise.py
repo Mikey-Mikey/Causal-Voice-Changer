@@ -121,6 +121,71 @@ class DenoiserSelectionTest(unittest.TestCase):
         self.assertIsNone(engine.active_denoiser)
         self.assertAlmostEqual(engine.delay_time, 0.1)
 
+    def test_denoise_residual_mix_is_added_to_output(self):
+        engine = denoising_engine("rnnoise")
+        engine.settings.denoise_residual_mix = 0.25
+
+        class SpyDenoiser:
+            def process(self, block):
+                return block * np.float32(0.0)
+
+        engine.active_denoiser = SpyDenoiser()
+        engine.function = "vc"
+        engine.voice.process = lambda block: block
+        engine.settings.input_source = "microphone"
+        engine.running = True
+        block = np.linspace(0.1, 0.2, engine.block_frame, dtype=np.float32)
+        output = engine.audio_callback(block[:, None].copy(), engine.block_frame, None, None)
+
+        # The passthrough voice receives the cleaned signal (zero); 25% residual is restored.
+        peak = float(np.max(np.abs(output)))
+        self.assertGreater(peak, 0.005)
+        self.assertLess(peak, 0.03)
+
+    def test_stop_closes_all_audio_streams(self):
+        engine = denoising_engine("rnnoise")
+
+        class Stream:
+            active = True
+            stopped = False
+            closed = False
+
+            def stop(self):
+                self.stopped = True
+                self.active = False
+
+            def close(self):
+                self.closed = True
+
+        engine.input_stream = Stream()
+        engine.output_stream = Stream()
+        engine.monitor_stream = Stream()
+        engine.file_audio_source = None
+        engine.native_worker_stop = None
+        engine.native_worker_wakeup = None
+        engine.native_worker = None
+        engine.emit_state = lambda: None
+        engine.stop()
+
+        self.assertIsNone(engine.input_stream)
+        self.assertIsNone(engine.output_stream)
+        self.assertIsNone(engine.monitor_stream)
+
+    def test_residual_is_suppressed_when_denoiser_preserves_voice(self):
+        engine = denoising_engine("rnnoise")
+
+        class PassthroughDenoiser:
+            voice_probabilities = np.ones(10, dtype=np.float32)
+            def process(self, block):
+                return block.copy()
+
+        engine.active_denoiser = PassthroughDenoiser()
+        engine.active_denoise_delay = 0.0
+        block = np.ones(engine.block_frame, dtype=np.float32) * 0.1
+        engine.ingest_block(block)
+        residual = engine._last_denoise_residual
+        self.assertLess(float(np.max(np.abs(residual))), 1e-6)
+
 
 @unittest.skipUnless(hushwire.available() and hushwire.model_ready(), "Hushwire's model is not downloaded")
 class HushwireTest(unittest.TestCase):

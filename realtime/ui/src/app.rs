@@ -72,6 +72,7 @@ pub enum Num {
     IndexRate,
     BlockTime,
     FileVolume,
+    DenoiseResidual,
 }
 
 impl Num {
@@ -92,6 +93,7 @@ impl Num {
             Num::IndexRate => "index_rate",
             Num::BlockTime => "block_time",
             Num::FileVolume => "file_input_volume",
+            Num::DenoiseResidual => "denoise_residual_mix",
         }
     }
 
@@ -115,6 +117,7 @@ impl Num {
             // Whole 10 ms frames; delay is the model's 50 ms plus one block.
             Num::BlockTime => (0.01, 0.2, 0.01),
             Num::FileVolume => (0.0, 1.0, 0.01),
+            Num::DenoiseResidual => (0.0, 1.0, 0.01),
         }
     }
 
@@ -123,6 +126,7 @@ impl Num {
         matches!(
             self,
             Num::FileVolume
+                | Num::DenoiseResidual
                 | Num::PitchFloorKeep
                 | Num::PitchCeilingKeep
                 | Num::PitchCurveStrength
@@ -187,6 +191,7 @@ impl Num {
             Num::IndexRate => settings.index_rate,
             Num::BlockTime => settings.block_time,
             Num::FileVolume => settings.file_input_volume,
+            Num::DenoiseResidual => settings.denoise_residual_mix,
         }
     }
 
@@ -207,6 +212,7 @@ impl Num {
             Num::IndexRate => &mut settings.index_rate,
             Num::BlockTime => &mut settings.block_time,
             Num::FileVolume => &mut settings.file_input_volume,
+            Num::DenoiseResidual => &mut settings.denoise_residual_mix,
         };
         *field = value;
     }
@@ -519,41 +525,44 @@ impl cosmic::Application for App {
             input_labels: Vec::new(),
             output_labels: Vec::new(),
             monitor_labels: Vec::new(),
-            source_labels: vec![fl!("source-microphone"), fl!("source-file")],
-            denoise_method_labels: vec![
-                fl!("denoise-method-hushwire"),
-                fl!("denoise-method-rnnoise"),
-            ],
-            confirm_hushwire: false,
-            loudness_target_labels: vec![
-                fl!("loudness-target-voice-chat"),
-                fl!("loudness-target-streaming"),
-            ],
-            recording_mode_labels: vec![
-                fl!("recording-separate"),
-                fl!("recording-mix"),
-                fl!("recording-stereo"),
-            ],
-            library_query: String::new(),
-            library_sort: 0,
-            library_sort_labels: vec![fl!("library-sort-name"), fl!("library-sort-newest")],
-            confirm_delete: None,
-            confirm_delete_voice: None,
-            upgrade_voice: None,
-            renaming: None,
-            blur_pending: None,
-            merge_slots: vec![(None, 50.0), (None, 50.0)],
-            merge_name: String::new(),
-            pitch_advanced_open: false,
-            pitch_curve_names: Vec::new(),
-            selected_curve_preset: None,
-            pitch_curve_name_input: String::new(),
-            pending_saved_curve: None,
-            baseline_learn: None,
-            merge_labels: Vec::new(),
-            merge_families: Vec::new(),
-            merging: false,
-            updates: crate::update::Updates::default(),
+            source_labels: Vec::new(),
+            recording_mode_labels: Vec::new(),
+            loudness_target_labels: Vec::new(),
+            denoise_method_labels: Vec::new(),
+            /// Hushwire's download notice is open.
+            pub confirm_hushwire: bool,
+            /// Library page: search text, sort (index into LIBRARY_SORTS) and the
+            /// model awaiting delete confirmation.
+            pub library_query: String,
+            pub library_sort: usize,
+            pub library_sort_labels: Vec<String>,
+            pub confirm_delete: Option<String>,
+            /// Voice (and its number of checkpoints) awaiting delete confirmation.
+            pub confirm_delete_voice: Option<(String, usize)>,
+            /// Model being renamed and the new name typed so far.
+            pub renaming: Option<(String, String)>,
+            /// The voice whose upgrade dialog is open.
+            pub upgrade_voice: Option<String>,
+            /// The Merge page: each slot's voice and strength (1-100), the new name, the voices that can
+            /// be merged (with their families), and whether a merge is running.
+            pub merge_slots: Vec<(Option<String>, f32)>,
+            pub merge_name: String,
+            pub merge_labels: Vec<String>,
+            pub merge_families: Vec<String>,
+            pub merging: bool,
+            /// A typed value to apply once the unfocus is known not to be Escape.
+            blur_pending: Option<(Num, String)>,
+            /// The Model page's pitch shaping panel is open.
+            pub pitch_advanced_open: bool,
+            /// Saved custom pitch curve names, current selection, and name input for saving.
+            pub pitch_curve_names: Vec<String>,
+            pub selected_curve_preset: Option<usize>,
+            pub pitch_curve_name_input: String,
+            pending_saved_curve: Option<String>,
+            /// When learning the user's speaking baseline: (started_at, voiced Hz samples).
+            pub baseline_learn: Option<(std::time::Instant, Vec<f32>)>,
+            /// New releases: the backend's state and whether the update window is open.
+            pub updates: crate::update::Updates::default(),
         };
         let task = app.update_title();
         (app, task)
